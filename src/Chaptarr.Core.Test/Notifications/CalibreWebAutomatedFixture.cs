@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using NLog;
 using NUnit.Framework;
 using NzbDrone.Common.EnvironmentInfo;
+using NzbDrone.Common.Serializer;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Notifications;
 using NzbDrone.Core.Notifications.CalibreWebAutomated;
@@ -60,6 +61,65 @@ public class CalibreWebAutomatedFixture
         Assert.That(File.ReadAllText(copy), Is.EqualTo("original"));
         File.WriteAllText(copy, "processed");
         Assert.That(File.ReadAllText(epub.Path), Is.EqualTo("original"));
+    }
+
+    [Test]
+    public void existing_connections_without_a_format_setting_default_to_epub()
+    {
+        var settings = Json.Deserialize<CalibreWebAutomatedSettings>("{}");
+        Assert.That(settings.Formats, Is.EqualTo(new[] { (int)CwaFormat.EPUB }));
+    }
+
+    [TestCase(CwaFormat.EPUB, "book.EPUB", "kobo.KEPUB.ePuB")]
+    [TestCase(CwaFormat.KEPUB, "book.KePuB", "kobo.KEPUB.ePuB")]
+    [TestCase(CwaFormat.MOBI, "book.Mobi")]
+    [TestCase(CwaFormat.AZW, "book.AzW")]
+    [TestCase(CwaFormat.AZW3, "book.AzW3")]
+    [TestCase(CwaFormat.PDF, "book.PDF")]
+    public void delivers_only_files_matching_the_selected_format(CwaFormat format, params string[] expected)
+    {
+        var provider = Provider();
+        var settings = (CalibreWebAutomatedSettings)provider.Definition.Settings;
+        settings.Formats = new[] { (int)format };
+        Assert.That(settings.Validate().IsValid, Is.True);
+        var names = new[] { "book.EPUB", "book.KePuB", "kobo.KEPUB.ePuB", "book.Mobi", "book.AzW", "book.AzW3", "book.PDF", "book.cbz" };
+
+        provider.OnReleaseImport(Message(names.Select(name => LibraryFile(name, name)).ToArray()));
+
+        Assert.That(Directory.GetFiles(_ingest).Select(Path.GetFileName), Is.EquivalentTo(expected));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void opted_in_pdf_uses_the_same_delivery_and_retry_rules_as_epub(bool includeEpub)
+    {
+        var provider = Provider();
+        var settings = (CalibreWebAutomatedSettings)provider.Definition.Settings;
+        settings.Formats = includeEpub ? new[] { (int)CwaFormat.EPUB, (int)CwaFormat.PDF } : new[] { (int)CwaFormat.PDF };
+        var pdf = LibraryFile("first.PdF", "pdf contents");
+        var message = Message(pdf, LibraryFile("second.epub", "epub contents"), LibraryFile("other.mobi", "mobi"),
+            LibraryFile("audio.pdf", "audio", "audiobook"));
+
+        provider.OnReleaseImport(message);
+        Assert.That(Directory.GetFiles(_ingest).Select(Path.GetFileName),
+            Is.EquivalentTo(includeEpub ? new[] { "first.PdF", "second.epub" } : new[] { "first.PdF" }));
+        var delivered = Path.Combine(_ingest, "first.PdF");
+        Assert.That(File.ReadAllText(delivered), Is.EqualTo("pdf contents"));
+        File.Delete(delivered);
+        provider.OnReleaseImport(message);
+        Assert.That(File.Exists(delivered), Is.False);
+        Assert.That(File.ReadAllText(pdf.Path), Is.EqualTo("pdf contents"));
+    }
+
+    [Test]
+    public void requires_at_least_one_supported_format()
+    {
+        var settings = new CalibreWebAutomatedSettings { IngestFolder = _ingest };
+        foreach (var invalid in new[] { Array.Empty<int>(), new[] { 999 } })
+        {
+            settings.Formats = invalid;
+            Assert.That(settings.Validate().IsValid, Is.False);
+        }
     }
 
     [Test]
