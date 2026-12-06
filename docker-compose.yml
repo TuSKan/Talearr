@@ -1,6 +1,6 @@
 services:
   talearr:
-    image: ghcr.io/dancue44/talearr:latest
+    image: ghcr.io/tuskan/talearr:develop
     container_name: talearr
     environment:
       - PUID=1000
