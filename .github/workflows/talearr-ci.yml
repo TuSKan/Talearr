@@ -21,6 +21,8 @@ permissions:
 
 jobs:
   build-test:
+    # Forks with a matching runner can still start this workflow manually.
+    if: github.repository == 'DanCue44/Talearr' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, unraid, talearr]
     timeout-minutes: 60
     container:
