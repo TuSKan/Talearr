@@ -1,0 +1,40 @@
+name: Ubuntu PR checks
+
+on:
+  pull_request:
+    branches: [develop]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ubuntu-pr-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  core-tests:
+    name: Core tests and brand check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Check Talearr branding
+        run: python3 build-tools/talearr_brand_check.py
+
+      - name: Install FFmpeg for media tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ffmpeg
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Build and run the core tests
+        run: dotnet test src/Chaptarr.Core.Test/Chaptarr.Core.Test.csproj -c Release -p:RuntimeIdentifiers=linux-x64
